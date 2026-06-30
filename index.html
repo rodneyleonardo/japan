@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>墨流し — Suminagashi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#efeae0;
+    --sumi:#1a1a1f;
+    --ai:#16407a;
+    --shu:#c8372d;
+    --matsuba:#2e6e52;
+    --line:rgba(26,26,31,.18);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--paper)}
+  body{font-family:"Shippori Mincho","Yu Mincho","Hiragino Mincho ProN",serif;color:var(--sumi)}
+  canvas{display:block;width:100vw;height:100vh;cursor:crosshair;touch-action:none}
+
+  /* ── 縦書きタイトル ───────────────────── */
+  .title{
+    position:fixed;top:28px;left:26px;z-index:5;pointer-events:none;
+    writing-mode:vertical-rl;display:flex;gap:14px;align-items:flex-start;
+  }
+  .title h1{
+    font-size:clamp(26px,3.4vw,40px);font-weight:700;letter-spacing:.42em;
+    color:var(--sumi);
+  }
+  .title .sub{
+    font-size:11px;letter-spacing:.34em;color:rgba(26,26,31,.55);
+    padding-top:6px;
+  }
+  .title::after{
+    content:"";display:block;width:1px;align-self:stretch;
+    background:linear-gradient(to bottom,var(--line),transparent);
+    margin-right:2px;
+  }
+
+  /* ── ヒント ──────────────────────────── */
+  .hint{
+    position:fixed;left:50%;top:46%;transform:translate(-50%,-50%);
+    z-index:5;pointer-events:none;text-align:center;
+    font-size:13px;letter-spacing:.46em;text-indent:.46em;
+    color:rgba(26,26,31,.5);
+    transition:opacity 1.6s ease;
+  }
+  .hint.gone{opacity:0}
+
+  /* ── 下部コントロール ─────────────────── */
+  .dock{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
+    z-index:6;display:flex;align-items:center;gap:22px;
+    padding:12px 22px;
+    background:rgba(239,234,224,.62);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:999px;
+  }
+  .inks{display:flex;align-items:center;gap:14px}
+  .ink{
+    appearance:none;border:none;cursor:pointer;position:relative;
+    width:24px;height:24px;border-radius:50%;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.25), 0 1px 3px rgba(26,26,31,.25);
+    transition:transform .25s cubic-bezier(.2,.9,.3,1.4);
+  }
+  .ink:hover{transform:scale(1.18)}
+  .ink::after{
+    content:"";position:absolute;inset:-6px;border-radius:50%;
+    border:1px solid transparent;transition:border-color .25s ease;
+  }
+  .ink[aria-pressed="true"]::after{border-color:rgba(26,26,31,.55)}
+  .ink .lbl{
+    position:absolute;top:-26px;left:50%;transform:translateX(-50%);
+    font-size:10px;letter-spacing:.2em;color:rgba(26,26,31,.6);
+    opacity:0;transition:opacity .2s;white-space:nowrap;font-family:inherit;
+  }
+  .ink:hover .lbl,.ink[aria-pressed="true"] .lbl{opacity:1}
+  .ink-cycle{background:conic-gradient(var(--sumi),var(--ai),var(--matsuba),var(--shu),var(--sumi))}
+  .ink-sumi{background:radial-gradient(circle at 35% 30%, #3a3a42, var(--sumi))}
+  .ink-ai{background:radial-gradient(circle at 35% 30%, #2c62ab, var(--ai))}
+  .ink-shu{background:radial-gradient(circle at 35% 30%, #e25a4c, var(--shu))}
+  .ink-matsuba{background:radial-gradient(circle at 35% 30%, #4c9374, var(--matsuba))}
+
+  .sep{width:1px;height:22px;background:var(--line)}
+
+  .act{
+    appearance:none;background:none;border:none;cursor:pointer;
+    font-family:inherit;font-size:12px;letter-spacing:.18em;
+    color:rgba(26,26,31,.78);padding:4px 2px;position:relative;
+    display:inline-flex;align-items:center;gap:7px;white-space:nowrap;
+  }
+  .act::after{
+    content:"";position:absolute;left:10%;right:10%;bottom:-2px;height:1px;
+    background:var(--sumi);transform:scaleX(0);transform-origin:center;
+    transition:transform .3s ease;
+  }
+  .act:hover::after{transform:scaleX(1)}
+  .act[aria-pressed="false"]{color:rgba(26,26,31,.38)}
+  .act .dot{
+    width:7px;height:7px;border-radius:50%;flex:none;
+    background:var(--ai);box-shadow:0 0 6px rgba(22,64,122,.5);
+    transition:background .3s,box-shadow .3s;
+  }
+  .act[aria-pressed="false"] .dot{
+    background:transparent;box-shadow:none;
+    border:1px solid rgba(26,26,31,.35);
+  }
+
+  @media (max-width:640px){
+    .title{top:20px;left:16px}
+    .dock{gap:12px;padding:10px 14px}
+    .act{font-size:11px;letter-spacing:.12em}
+    .inks{gap:11px}
+  }
+</style>
+</head>
+<body>
+
+<div class="title">
+  <h1>墨流し</h1>
+  <div class="sub">SUMINAGASHI — INK DISSOLUTION</div>
+</div>
+
+<div class="hint" id="hint">画 面 を な ぞ っ て 墨 を 流 す</div>
+
+<div class="dock" role="toolbar" aria-label="墨の操作">
+  <div class="inks" id="inks">
+    <button class="ink ink-cycle"   data-ink="cycle"   aria-pressed="true" ><span class="lbl">巡</span></button>
+    <button class="ink ink-sumi"    data-ink="sumi"    aria-pressed="false"><span class="lbl">墨</span></button>
+    <button class="ink ink-ai"      data-ink="ai"      aria-pressed="false"><span class="lbl">藍</span></button>
+    <button class="ink ink-shu"     data-ink="shu"     aria-pressed="false"><span class="lbl">朱</span></button>
+    <button class="ink ink-matsuba" data-ink="matsuba" aria-pressed="false"><span class="lbl">松葉</span></button>
+  </div>
+  <div class="sep"></div>
+  <button class="act" id="autoBtn" aria-pressed="true" title="放置中の自動滴下と水流のオン/オフ">
+    <span class="dot"></span>自動演出
+  </button>
+  <button class="act" id="washBtn" title="インクを徐々に洗い流す">洗い流す</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ════════════════════════════════════════════════
+   墨流し — GPU流体シミュレーション (WebGL2 / 依存なし)
+   速度場: Stable Fluids (advect → vorticity → project)
+   染料場: 吸光度として蓄積し、表示時に 紙色 × exp(-A)
+   ════════════════════════════════════════════════ */
+
+const config = {
+  SIM_RES: 256,
+  DYE_RES: 1280,
+  PRESSURE_ITER: 28,
+  VEL_DISSIPATION: 0.16,
+  DYE_DISSIPATION: 0.07,
+  CURL: 14,
+  SPLAT_RADIUS: 0.0026,
+  SPLAT_FORCE: 5200,
+};
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ── 色 ── */
+function hexRGB(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+const INKS = {
+  sumi:    hexRGB('#1a1a1f'),
+  ai:      hexRGB('#16407a'),
+  shu:     hexRGB('#c8372d'),
+  matsuba: hexRGB('#2e6e52'),
+};
+const INK_KEYS = Object.keys(INKS);
+const PAPER = hexRGB('#efeae0');
+
+// 表示色cのインクを吸光度ベクトルへ(濃いほど exp(-A) がcに近づく)
+function inkAbsorption(c, strength) {
+  const e = 0.012;
+  return [
+    -Math.log(Math.max(c[0], e)) * strength,
+    -Math.log(Math.max(c[1], e)) * strength,
+    -Math.log(Math.max(c[2], e)) * strength,
+  ];
+}
+
+/* ── WebGL コンテキスト ── */
+const canvas = document.createElement('canvas');
+document.body.appendChild(canvas);
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });
+if (!gl) {
+  document.body.insertAdjacentHTML('beforeend',
+    '<div style="position:fixed;inset:0;display:grid;place-items:center;font-size:14px;letter-spacing:.2em">WebGL2 が利用できません</div>');
+  return;
+}
+gl.getExtension('EXT_color_buffer_float');
+const DPR = Math.min(devicePixelRatio || 1, 2);
+
+function sizeCanvas() {
+  canvas.width = Math.round(innerWidth * DPR);
+  canvas.height = Math.round(innerHeight * DPR);
+}
+sizeCanvas();
+
+/* ── シェーダ ── */
+const VERT = `#version 300 es
+  in vec2 aPos; out vec2 vUv;
+  void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const vertShader = compile(gl.VERTEX_SHADER, VERT);
+
+function prog(fragSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vertShader);
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float; in vec2 vUv; out vec4 outColor;
+    ${fragSrc}`));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const uniforms = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name;
+    uniforms[name] = gl.getUniformLocation(p, name);
+  }
+  return { program: p, u: uniforms };
+}
+
+const advectP = prog(`
+  uniform sampler2D uVelocity, uSource;
+  uniform vec2 uTexel;
+  uniform float uDt, uDissipation;
+  void main(){
+    vec2 coord = vUv - uDt * texture(uVelocity, vUv).xy * uTexel;
+    outColor = texture(uSource, coord) / (1.0 + uDissipation * uDt);
+  }`);
+
+const splatP = prog(`
+  uniform sampler2D uTarget;
+  uniform float uAspect, uRadius;
+  uniform vec2 uPoint;
+  uniform vec3 uColor;
+  void main(){
+    vec2 p = vUv - uPoint;
+    p.x *= uAspect;
+    vec3 splat = exp(-dot(p, p) / uRadius) * uColor;
+    outColor = vec4(texture(uTarget, vUv).rgb + splat, 1.0);
+  }`);
+
+const curlP = prog(`
+  uniform sampler2D uVelocity;
+  uniform vec2 uTexel;
+  void main(){
+    float L = texture(uVelocity, vUv - vec2(uTexel.x, 0.0)).y;
+    float R = texture(uVelocity, vUv + vec2(uTexel.x, 0.0)).y;
+    float B = texture(uVelocity, vUv - vec2(0.0, uTexel.y)).x;
+    float T = texture(uVelocity, vUv + vec2(0.0, uTexel.y)).x;
+    outColor = vec4(0.5 * (R - L - T + B), 0.0, 0.0, 1.0);
+  }`);
+
+const vorticityP = prog(`
+  uniform sampler2D uVelocity, uCurl;
+  uniform vec2 uTexel;
+  uniform float uCurlStrength, uDt;
+  void main(){
+    float L = texture(uCurl, vUv - vec2(uTexel.x, 0.0)).x;
+    float R = texture(uCurl, vUv + vec2(uTexel.x, 0.0)).x;
+    float B = texture(uCurl, vUv - vec2(0.0, uTexel.y)).x;
+    float T = texture(uCurl, vUv + vec2(0.0, uTexel.y)).x;
+    float C = texture(uCurl, vUv).x;
+    vec2 force = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
+    force /= length(force) + 0.0001;
+    force *= uCurlStrength * C;
+    force.y *= -1.0;
+    vec2 vel = texture(uVelocity, vUv).xy + force * uDt;
+    outColor = vec4(clamp(vel, -1000.0, 1000.0), 0.0, 1.0);
+  }`);
+
+const divergeP = prog(`
+  uniform sampler2D uVelocity;
+  uniform vec2 uTexel;
+  void main(){
+    float L = texture(uVelocity, vUv - vec2(uTexel.x, 0.0)).x;
+    float R = texture(uVelocity, vUv + vec2(uTexel.x, 0.0)).x;
+    float B = texture(uVelocity, vUv - vec2(0.0, uTexel.y)).y;
+    float T = texture(uVelocity, vUv + vec2(0.0, uTexel.y)).y;
+    vec2 C = texture(uVelocity, vUv).xy;
+    if (vUv.x - uTexel.x < 0.0) L = -C.x;
+    if (vUv.x + uTexel.x > 1.0) R = -C.x;
+    if (vUv.y - uTexel.y < 0.0) B = -C.y;
+    if (vUv.y + uTexel.y > 1.0) T = -C.y;
+    outColor = vec4(0.5 * (R - L + T - B), 0.0, 0.0, 1.0);
+  }`);
+
+const pressureP = prog(`
+  uniform sampler2D uPressure, uDivergence;
+  uniform vec2 uTexel;
+  void main(){
+    float L = texture(uPressure, vUv - vec2(uTexel.x, 0.0)).x;
+    float R = texture(uPressure, vUv + vec2(uTexel.x, 0.0)).x;
+    float B = texture(uPressure, vUv - vec2(0.0, uTexel.y)).x;
+    float T = texture(uPressure, vUv + vec2(0.0, uTexel.y)).x;
+    float div = texture(uDivergence, vUv).x;
+    outColor = vec4((L + R + B + T - div) * 0.25, 0.0, 0.0, 1.0);
+  }`);
+
+const gradientP = prog(`
+  uniform sampler2D uPressure, uVelocity;
+  uniform vec2 uTexel;
+  void main(){
+    float L = texture(uPressure, vUv - vec2(uTexel.x, 0.0)).x;
+    float R = texture(uPressure, vUv + vec2(uTexel.x, 0.0)).x;
+    float B = texture(uPressure, vUv - vec2(0.0, uTexel.y)).x;
+    float T = texture(uPressure, vUv + vec2(0.0, uTexel.y)).x;
+    vec2 vel = texture(uVelocity, vUv).xy - vec2(R - L, T - B);
+    outColor = vec4(vel, 0.0, 1.0);
+  }`);
+
+const clearP = prog(`
+  uniform sampler2D uTexture;
+  uniform float uValue;
+  void main(){ outColor = uValue * texture(uTexture, vUv); }`);
+
+/* ── 表示: 和紙テクスチャ + 減法混色 ── */
+const displayP = prog(`
+  uniform sampler2D uDye;
+  uniform vec3 uPaper;
+
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p){
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+               mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+
+  void main(){
+    // 和紙の繊維ノイズ
+    float fiber = noise(vUv * 420.0) * 0.028
+                + noise(vUv * 180.0) * 0.022
+                + noise(vUv * 60.0)  * 0.018;
+
+    // 吸光度 A → 減法混色: paper × exp(-A) + fiber
+    vec3 A = texture(uDye, vUv).rgb;
+    vec3 col = uPaper * exp(-A) + fiber;
+
+    // 端の暗み(和紙の縁)
+    vec2 uv2 = vUv * (1.0 - vUv.yx);
+    float vign = pow(uv2.x * uv2.y * 15.0, 0.18);
+    col *= 0.92 + 0.08 * vign;
+
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  }`);
+
+/* ── 全画面クアッド ── */
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+/* ── FBO ── */
+function makeRT(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const rt = {
+    tex, fbo, w, h,
+    setSize(nw, nh) {
+      this.w = nw; this.h = nh;
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, nw, nh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    },
+  };
+  return rt;
+}
+function makeDoubleFBO(w, h) {
+  return {
+    read: makeRT(w, h), write: makeRT(w, h),
+    texel: [1 / w, 1 / h],
+    swap() { const t = this.read; this.read = this.write; this.write = t; },
+    resize(nw, nh) {
+      this.read.setSize(nw, nh); this.write.setSize(nw, nh);
+      this.texel = [1 / nw, 1 / nh];
+    },
+  };
+}
+
+function simSizes() {
+  const aspect = innerWidth / innerHeight;
+  const sim = config.SIM_RES, dye = Math.min(config.DYE_RES, Math.max(innerWidth, innerHeight));
+  return aspect >= 1
+    ? { sw: Math.round(sim * aspect), sh: sim, dw: dye, dh: Math.round(dye / aspect) }
+    : { sw: sim, sh: Math.round(sim / aspect), dw: Math.round(dye * aspect), dh: dye };
+}
+
+let S = simSizes();
+const velocity  = makeDoubleFBO(S.sw, S.sh);
+const dye       = makeDoubleFBO(S.dw, S.dh);
+const pressure  = makeDoubleFBO(S.sw, S.sh);
+let curlRT      = makeRT(S.sw, S.sh);
+let divergeRT   = makeRT(S.sw, S.sh);
+
+/* ── blit ── */
+let texUnit = 0;
+function bindTex(loc, tex) {
+  gl.activeTexture(gl.TEXTURE0 + texUnit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(loc, texUnit);
+  texUnit++;
+}
+function blit(p, target) {
+  texUnit = 0;
+  gl.useProgram(p.program);
+  return {
+    tex(name, t) { bindTex(p.u[name], t); return this; },
+    f1(name, v) { gl.uniform1f(p.u[name], v); return this; },
+    f2(name, x, y) { gl.uniform2f(p.u[name], x, y); return this; },
+    f3(name, x, y, z) { gl.uniform3f(p.u[name], x, y, z); return this; },
+    draw() {
+      if (target) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+        gl.viewport(0, 0, target.w, target.h);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}
+
+/* ── スプラット ── */
+function splatVelocity(x, y, fx, fy, radiusMul) {
+  blit(splatP, velocity.write)
+    .tex('uTarget', velocity.read.tex)
+    .f1('uAspect', innerWidth / innerHeight)
+    .f2('uPoint', x, y)
+    .f1('uRadius', config.SPLAT_RADIUS * (radiusMul || 1))
+    .f3('uColor', fx, fy, 0)
+    .draw();
+  velocity.swap();
+}
+function splatDye(x, y, absorption, radiusMul) {
+  blit(splatP, dye.write)
+    .tex('uTarget', dye.read.tex)
+    .f1('uAspect', innerWidth / innerHeight)
+    .f2('uPoint', x, y)
+    .f1('uRadius', config.SPLAT_RADIUS * (radiusMul || 1))
+    .f3('uColor', absorption[0], absorption[1], absorption[2])
+    .draw();
+  dye.swap();
+}
+
+/* ── 一滴落とす ── */
+function dropInk(x, y, color, strength) {
+  splatDye(x, y, inkAbsorption(color, strength * 0.22), 1.0);
+  const angle = Math.random() * Math.PI * 2;
+  const speed = 60 + Math.random() * 80;
+  splatVelocity(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, 1.2);
+}
+
+/* ── インクモード ── */
+let inkMode = 'cycle';
+let inkCycleIdx = 0;
+function currentInkColor(advance) {
+  if (inkMode === 'cycle') {
+    const c = INKS[INK_KEYS[inkCycleIdx % INK_KEYS.length]];
+    if (advance) inkCycleIdx++;
+    return c;
+  }
+  return INKS[inkMode] || INKS.sumi;
+}
+
+/* ── ポインタ ── */
+const pointer = { down: false, moved: false, x: 0, y: 0, px: 0, py: 0, color: INKS.sumi };
+let lastInteraction = 0;
+
+function toUV(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width, y: 1 - (e.clientY - r.top) / r.height };
+}
+canvas.addEventListener('pointerdown', e => {
+  const p = toUV(e);
+  pointer.down = true;
+  pointer.x = pointer.px = p.x; pointer.y = pointer.py = p.y;
+  pointer.color = currentInkColor(true);
+  dropInk(p.x, p.y, pointer.color, 0.6 + Math.random() * 0.3);
+  lastInteraction = performance.now();
+  hideHint();
+});
+canvas.addEventListener('pointermove', e => {
+  const p = toUV(e);
+  pointer.px = pointer.x; pointer.py = pointer.y;
+  pointer.x = p.x; pointer.y = p.y;
+  pointer.moved = true;
+  lastInteraction = performance.now();
+});
+addEventListener('pointerup', () => { pointer.down = false; });
+addEventListener('pointercancel', () => { pointer.down = false; });
+
+function applyPointer() {
+  if (!pointer.moved) return;
+  pointer.moved = false;
+  const dx = pointer.x - pointer.px;
+  const dy = pointer.y - pointer.py;
+  if (Math.abs(dx) + Math.abs(dy) < 1e-6) return;
+  const fx = dx * config.SPLAT_FORCE;
+  const fy = dy * config.SPLAT_FORCE;
+  // ドラッグ中は墨も曳く。ホバーは水だけ動かす
+  splatVelocity(pointer.x, pointer.y, fx, fy, pointer.down ? 2.0 : 1.4);
+  if (pointer.down) {
+    const speed = Math.min(Math.hypot(dx, dy) * 30, 1);
+    splatDye(pointer.x, pointer.y, inkAbsorption(pointer.color, 0.06 + speed * 0.12), 0.9);
+  }
+}
+
+/* ── 自動演出: 滴下と緩い水流 ── */
+let autoFlow = true;
+let nextDrop = 1200;
+let nextStir = 2600;
+
+function autoUpdate(now, dt) {
+  if (!autoFlow) return;
+  const idle = now - lastInteraction > 3000;
+
+  nextDrop -= dt * 1000;
+  if (idle && nextDrop <= 0) {
+    const x = 0.14 + Math.random() * 0.72;
+    const y = 0.16 + Math.random() * 0.68;
+    const c = INKS[INK_KEYS[Math.floor(Math.random() * INK_KEYS.length)]];
+    dropInk(x, y, c, 0.8 + Math.random() * 0.7);
+
+    // 三割の確率で近くにもう一滴(別色)を続けて落とし、混色を起こす
+    if (Math.random() < 0.3) {
+      const c2 = INKS[INK_KEYS[Math.floor(Math.random() * INK_KEYS.length)]];
+      const x2 = Math.min(Math.max(x + (Math.random() - 0.5) * 0.16, 0.08), 0.92);
+      const y2 = Math.min(Math.max(y + (Math.random() - 0.5) * 0.16, 0.08), 0.92);
+      setTimeout(() => dropInk(x2, y2, c2, 0.5 + Math.random() * 0.4), 220 + Math.random() * 300);
+    }
+    nextDrop = (reducedMotion ? 6500 : 2600) + Math.random() * 2600;
+  }
+
+  // 弱い"水流"で全体をゆっくり巡らせる
+  nextStir -= dt * 1000;
+  if (!reducedMotion && nextStir <= 0) {
+    const t = now * 0.00012;
+    const cx = 0.5 + Math.sin(t * 1.7) * 0.3;
+    const cy = 0.5 + Math.cos(t * 1.1) * 0.3;
+    const a = t * 6.0 + Math.random() * 1.5;
+    splatVelocity(cx, cy, Math.cos(a) * 130, Math.sin(a) * 130, 14);
+    nextStir = 700 + Math.random() * 900;
+  }
+}
+
+/* ── 洗い流し ── */
+let washing = 0;
+function wash() { washing = 1.6; }
+
+/* ── シミュレーションステップ ── */
+function step(dt) {
+  // curl
+  blit(curlP, curlRT)
+    .tex('uVelocity', velocity.read.tex)
+    .f2('uTexel', velocity.texel[0], velocity.texel[1])
+    .draw();
+
+  // vorticity confinement
+  blit(vorticityP, velocity.write)
+    .tex('uVelocity', velocity.read.tex)
+    .tex('uCurl', curlRT.tex)
+    .f2('uTexel', velocity.texel[0], velocity.texel[1])
+    .f1('uCurlStrength', config.CURL)
+    .f1('uDt', dt)
+    .draw();
+  velocity.swap();
+
+  // divergence
+  blit(divergeP, divergeRT)
+    .tex('uVelocity', velocity.read.tex)
+    .f2('uTexel', velocity.texel[0], velocity.texel[1])
+    .draw();
+
+  // pressure: 減衰させてから反復
+  blit(clearP, pressure.write)
+    .tex('uTexture', pressure.read.tex)
+    .f1('uValue', 0.8)
+    .draw();
+  pressure.swap();
+
+  for (let i = 0; i < config.PRESSURE_ITER; i++) {
+    blit(pressureP, pressure.write)
+      .tex('uPressure', pressure.read.tex)
+      .tex('uDivergence', divergeRT.tex)
+      .f2('uTexel', velocity.texel[0], velocity.texel[1])
+      .draw();
+    pressure.swap();
+  }
+
+  // gradient subtract
+  blit(gradientP, velocity.write)
+    .tex('uPressure', pressure.read.tex)
+    .tex('uVelocity', velocity.read.tex)
+    .f2('uTexel', velocity.texel[0], velocity.texel[1])
+    .draw();
+  velocity.swap();
+
+  // advect velocity
+  blit(advectP, velocity.write)
+    .tex('uVelocity', velocity.read.tex)
+    .tex('uSource', velocity.read.tex)
+    .f2('uTexel', velocity.texel[0], velocity.texel[1])
+    .f1('uDt', dt)
+    .f1('uDissipation', config.VEL_DISSIPATION)
+    .draw();
+  velocity.swap();
+
+  // advect dye
+  const dyeDis = config.DYE_DISSIPATION + (washing > 0 ? 2.4 : 0);
+  blit(advectP, dye.write)
+    .tex('uVelocity', velocity.read.tex)
+    .tex('uSource', dye.read.tex)
+    .f2('uTexel', dye.texel[0], dye.texel[1])
+    .f1('uDt', dt)
+    .f1('uDissipation', dyeDis)
+    .draw();
+  dye.swap();
+
+  if (washing > 0) washing -= dt;
+}
+
+/* ── メインループ ── */
+let lastT = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - lastT) / 1000;
+  lastT = now;
+  dt = Math.min(dt, 1 / 30);
+  if (dt <= 0) return;
+
+  applyPointer();
+  autoUpdate(now, dt);
+  step(dt);
+
+  blit(displayP, null)
+    .tex('uDye', dye.read.tex)
+    .f3('uPaper', PAPER[0], PAPER[1], PAPER[2])
+    .draw();
+}
+
+/* ── 初期演出: 三滴 ── */
+function seed() {
+  dropInk(0.38, 0.58, INKS.sumi, 0.75);
+  setTimeout(() => dropInk(0.62, 0.42, INKS.ai, 0.6), 450);
+  setTimeout(() => dropInk(0.5, 0.62, INKS.shu, 0.5), 950);
+}
+
+/* ── UI ── */
+const hintEl = document.getElementById('hint');
+let hintHidden = false;
+function hideHint() {
+  if (hintHidden) return;
+  hintHidden = true;
+  hintEl.classList.add('gone');
+}
+setTimeout(hideHint, 9000);
+
+document.getElementById('inks').addEventListener('click', e => {
+  const btn = e.target.closest('.ink');
+  if (!btn) return;
+  inkMode = btn.dataset.ink;
+  document.querySelectorAll('.ink').forEach(b =>
+    b.setAttribute('aria-pressed', String(b === btn)));
+});
+
+const autoBtn = document.getElementById('autoBtn');
+autoBtn.addEventListener('click', () => {
+  autoFlow = !autoFlow;
+  autoBtn.setAttribute('aria-pressed', String(autoFlow));
+});
+
+document.getElementById('washBtn').addEventListener('click', wash);
+
+addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    dropInk(0.2 + Math.random() * 0.6, 0.2 + Math.random() * 0.6, currentInkColor(true), 0.8 + Math.random() * 0.6);
+    hideHint();
+  }
+  if (e.key === 'x' || e.key === 'X') wash();
+});
+
+/* ── リサイズ ── */
+addEventListener('resize', () => {
+  sizeCanvas();
+  S = simSizes();
+  velocity.resize(S.sw, S.sh);
+  pressure.resize(S.sw, S.sh);
+  curlRT.setSize(S.sw, S.sh);
+  divergeRT.setSize(S.sw, S.sh);
+  dye.resize(S.dw, S.dh);
+});
+
+seed();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
